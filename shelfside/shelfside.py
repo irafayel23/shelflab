@@ -163,17 +163,20 @@ def login() -> rx.Component:
                     ),
                     rx.box(
                         rx.heading("Create account", as_="h1", class_name="login-title"),
-                        rx.text("Join as a shopper to curate a wishlist, add order notes, and track orders.", class_name="muted login-intro"),
+                        rx.text("Create a shopper account to save items, add notes, and track orders.", class_name="muted login-intro"),
                         rx.form(
-                            labeled(
-                                "Display name", "reg-name",
-                                rx.input(id="reg-name", name="name", placeholder="e.g. Mia Santos",
-                                         auto_complete="name", required=True, max_length=60),
-                            ),
-                            labeled(
-                                "Username", "reg-username",
-                                rx.input(id="reg-username", name="username", placeholder="e.g. mia_desk",
-                                         auto_complete="username", required=True, max_length=30),
+                            rx.box(
+                                labeled(
+                                    "Display name", "reg-name",
+                                    rx.input(id="reg-name", name="name", placeholder="e.g. Mia Santos",
+                                             auto_complete="name", required=True, max_length=60),
+                                ),
+                                labeled(
+                                    "Username", "reg-username",
+                                    rx.input(id="reg-username", name="username", placeholder="e.g. mia_desk",
+                                             auto_complete="username", required=True, max_length=30),
+                                ),
+                                class_name="editor-columns",
                             ),
                             rx.box(
                                 labeled(

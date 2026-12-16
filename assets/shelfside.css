@@ -208,57 +208,59 @@ body {
   font-weight: 600;
 }
 
-/* Reversed Asymmetric Auth Page (Form Left / Espresso Bento Right) */
-.login-layout { min-height: 100dvh; display: grid; grid-template-columns: 0.98fr 1.06fr; background: var(--canvas); }
+/* Reversed Asymmetric Auth Page (Form Left / Espresso Bento Right) — zero-scroll 100dvh on desktop */
+.login-layout { height: 100dvh; overflow: hidden; display: grid; grid-template-columns: 0.98fr 1.06fr; background: var(--canvas); }
 .auth-side {
+  height: 100dvh;
+  overflow-y: auto;
   display: grid;
   place-items: center;
-  padding: clamp(20px, 4dvh, 42px) clamp(20px, 4vw, 48px);
+  padding: clamp(12px, 2.4dvh, 32px) clamp(20px, 3.5vw, 44px);
 }
 .login-panel {
-  width: min(100%, 440px);
+  width: min(100%, 455px);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 18px;
-  padding: clamp(22px, 3.5vw, 32px);
+  padding: clamp(18px, 2.8dvh, 28px) clamp(20px, 2.6vw, 30px);
   box-shadow: 0 14px 36px rgba(38, 30, 26, 0.07);
 }
-.auth-brand-top { margin-bottom: 20px; }
+.auth-brand-top { margin-bottom: clamp(10px, 1.8dvh, 18px); }
 .auth-switch {
   display: grid !important;
   grid-template-columns: 1fr 1fr;
   width: 100%;
-  margin-bottom: 20px;
+  margin-bottom: clamp(12px, 2dvh, 18px);
 }
-.radix-themes .auth-tab { width: 100%; min-height: 38px; border-radius: 7px; }
+.radix-themes .auth-tab { width: 100%; min-height: 36px; border-radius: 7px; }
 .radix-themes .login-title {
   font-family: var(--font-serif);
-  font-size: 34px;
+  font-size: clamp(25px, 3.5dvh, 32px);
   line-height: 1.08;
   letter-spacing: -0.025em;
   font-weight: 500;
 }
-.login-intro { margin-top: 6px; font-size: 14px; }
-.login-form { display: grid; gap: 14px; margin-top: 20px; }
-.auth-footer { margin-top: 16px; justify-content: center; }
+.login-intro { margin-top: 4px; font-size: 13.5px; }
+.login-form { display: grid; gap: clamp(9px, 1.5dvh, 13px); margin-top: clamp(12px, 2dvh, 18px); }
+.auth-footer { margin-top: clamp(10px, 1.8dvh, 16px); justify-content: center; }
 .field { display: grid; gap: 6px; font-size: 13.5px; font-weight: 650; color: var(--espresso); }
 .radix-themes .field .rt-TextFieldRoot,
 .radix-themes .field .rt-TextAreaRoot { background-color: #fffdfa; }
-.login-form .rt-TextFieldRoot, .radix-themes .sign-in { border-radius: 10px; min-height: 44px; }
+.login-form .rt-TextFieldRoot, .radix-themes .sign-in { border-radius: 10px; min-height: clamp(38px, 5.5dvh, 42px); }
 .radix-themes .sign-in { justify-content: space-between; padding-inline: 16px; margin-top: 2px; }
 
 .atelier-showcase {
   position: relative;
+  height: 100dvh;
   overflow: hidden;
-  padding: clamp(24px, 4.5dvh, 52px) clamp(24px, 4.5vw, 56px);
+  padding: clamp(18px, 3.2dvh, 38px) clamp(24px, 4vw, 52px);
   background: radial-gradient(circle at 88% 12%, rgba(180, 76, 46, 0.34), transparent 52%),
               radial-gradient(circle at 12% 92%, rgba(212, 159, 84, 0.16), transparent 56%),
               var(--espresso-deep);
   color: #faf6f0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 22px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: clamp(12px, 2.2dvh, 20px);
 }
 .showcase-kicker {
   display: inline-block;
@@ -270,11 +272,11 @@ body {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 .showcase-copy h2 {
   font-family: var(--font-serif);
-  font-size: clamp(34px, min(4.8vw, 8.2dvh), 64px);
+  font-size: clamp(26px, min(4.2vw, 5.6dvh), 50px);
   font-weight: 400;
   line-height: 1.02;
   letter-spacing: -0.03em;
@@ -283,28 +285,35 @@ body {
 .showcase-copy h2 em { color: #f3ce92; font-style: italic; }
 .showcase-copy p {
   color: #d6cac0;
-  margin-top: 12px;
-  font-size: 15px;
-  line-height: 1.5;
+  margin-top: 8px;
+  font-size: clamp(13px, 1.8dvh, 15px);
+  line-height: 1.45;
   max-width: 44ch;
 }
 .bento-gallery {
+  height: 100%;
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 .bento-tile {
+  height: 100%;
+  min-height: 0;
   background: rgba(255, 250, 244, 0.06);
   border: 1px solid rgba(255, 250, 244, 0.12);
   border-radius: 14px;
   overflow: hidden;
   display: grid;
-  grid-template-rows: 1fr auto;
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 .bento-photo {
   position: relative;
   overflow: hidden;
-  aspect-ratio: 1.55;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   background: #ede4d8;
 }
 .bento-photo::before {
@@ -317,7 +326,7 @@ body {
   background: url("/catalog-photos.png") var(--photo-position) / 300% 200% no-repeat;
 }
 .bento-meta {
-  padding: 8px 12px;
+  padding: 6px 10px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -982,8 +991,9 @@ body {
 }
 
 @media (max-width: 860px) {
-  .login-layout { grid-template-columns: 1fr; }
-  .atelier-showcase { padding: 24px; }
+  .login-layout { height: auto; min-height: 100dvh; overflow: visible; grid-template-columns: 1fr; }
+  .auth-side { height: auto; overflow: visible; }
+  .atelier-showcase { height: auto; overflow: visible; display: flex; padding: 24px; }
   .bento-gallery { display: none; }
 }
 
