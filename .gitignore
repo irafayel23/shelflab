@@ -1,0 +1,15 @@
+.web
+assets/external/
+*.db
+.states
+.venv/
+.web/
+.states/
+.reflex/
+__pycache__/
+*.py[cod]
+data/
+
+.env
+*.env
+shelflab-db.txt

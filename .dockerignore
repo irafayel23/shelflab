@@ -1,0 +1,16 @@
+.git
+.gitignore
+.venv
+.web
+.states
+.reflex
+__pycache__
+*.py[cod]
+data
+uploaded_files
+.env
+*.env
+shelflab-db.txt
+Start ShelfLab.cmd
+*.zip
+*.rar

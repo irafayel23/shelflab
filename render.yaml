@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: shelflab
+    runtime: docker
+    region: singapore
+    plan: free
+    healthCheckPath: /ping
+    envVars:
+      - key: SHELFLAB_CLOUD
+        value: "1"
+      - key: SHELFLAB_DATABASE_URL
+        sync: false
+      - key: GRANIAN_WORKERS
+        value: "1"
