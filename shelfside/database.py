@@ -149,6 +149,12 @@ def initialize() -> None:
                 quantity INTEGER NOT NULL CHECK(quantity > 0),
                 PRIMARY KEY (session_digest, product_id)
             );
+            CREATE TABLE IF NOT EXISTS user_cart (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+                quantity INTEGER NOT NULL CHECK(quantity > 0),
+                PRIMARY KEY (user_id, product_id)
+            );
             CREATE TABLE IF NOT EXISTS wishlist (
                 user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
@@ -178,6 +184,17 @@ def initialize() -> None:
         _ensure_column(db, "products", "image_url", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(db, "orders", "status", "TEXT NOT NULL DEFAULT 'Confirmed'")
         _ensure_column(db, "orders", "note", "TEXT NOT NULL DEFAULT ''")
+        db.execute(
+            """
+            INSERT INTO user_cart (user_id, product_id, quantity)
+            SELECT sessions.user_id, cart.product_id, MAX(cart.quantity)
+            FROM cart JOIN sessions ON sessions.digest = cart.session_digest
+            WHERE cart.quantity > 0
+            GROUP BY sessions.user_id, cart.product_id
+            ON CONFLICT (user_id, product_id) DO NOTHING
+            """
+        )
+        db.execute("DELETE FROM cart")
         if not db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
             admin = os.getenv("SHELFLAB_ADMIN_PASSWORD", "")
             shopper = os.getenv("SHELFLAB_SHOPPER_PASSWORD", "")
@@ -338,6 +355,7 @@ def delete_product(token: str, product_id: int, version: int) -> None:
         if db.execute("SELECT 1 FROM order_items WHERE product_id = ? LIMIT 1", (product_id,)).fetchone():
             raise StoreError("This product is part of past orders and can't be deleted. Archive it instead to hide it from shoppers.")
         db.execute("DELETE FROM cart WHERE product_id = ?", (product_id,))
+        db.execute("DELETE FROM user_cart WHERE product_id = ?", (product_id,))
         db.execute("DELETE FROM wishlist WHERE product_id = ?", (product_id,))
         changed = db.execute(
             "DELETE FROM products WHERE id = ? AND version = ?",
@@ -374,25 +392,25 @@ def update_order_status(token: str, order_id: int, status: str) -> None:
             raise StoreError("Order not found.")
 
 
-def _cart(db: sqlite3.Connection | Postgres, digest: str) -> list[Row]:
+def _cart(db: sqlite3.Connection | Postgres, user_id: int) -> list[Row]:
     return db.execute(
         """
-        SELECT products.*, cart.quantity FROM cart
-        JOIN products ON products.id = cart.product_id
-        WHERE cart.session_digest = ?
+        SELECT products.*, user_cart.quantity FROM user_cart
+        JOIN products ON products.id = user_cart.product_id
+        WHERE user_cart.user_id = ?
         ORDER BY lower(products.name), products.id
         """,
-        (digest,),
+        (user_id,),
     ).fetchall()
 
 
-def _upsert_cart_quantity(db: sqlite3.Connection | Postgres, digest: str, product_id: int, quantity: int) -> None:
+def _upsert_cart_quantity(db: sqlite3.Connection | Postgres, user_id: int, product_id: int, quantity: int) -> None:
     db.execute(
         """
-        INSERT INTO cart (session_digest, product_id, quantity) VALUES (?, ?, ?)
-        ON CONFLICT(session_digest, product_id) DO UPDATE SET quantity = excluded.quantity
+        INSERT INTO user_cart (user_id, product_id, quantity) VALUES (?, ?, ?)
+        ON CONFLICT(user_id, product_id) DO UPDATE SET quantity = excluded.quantity
         """,
-        (digest, product_id, quantity),
+        (user_id, product_id, quantity),
     )
 
 
@@ -412,7 +430,7 @@ def shop_snapshot(token: str) -> tuple[list[Row], list[Row], list[Row], list[int
             (account["id"],),
         ).fetchall()
         wishlist_ids = [int(r["product_id"]) for r in wishlist_rows]
-        return products, _cart(db, digest), my_orders, wishlist_ids
+        return products, _cart(db, account["id"]), my_orders, wishlist_ids
 
 
 def toggle_wishlist(token: str, product_id: int) -> bool:
@@ -454,12 +472,12 @@ def move_wishlist_to_cart(token: str) -> int:
         added = 0
         for item in saved:
             current = db.execute(
-                "SELECT quantity FROM cart WHERE session_digest = ? AND product_id = ?",
-                (digest, item["id"]),
+                "SELECT quantity FROM user_cart WHERE user_id = ? AND product_id = ?",
+                (account["id"], item["id"]),
             ).fetchone()
             qty = current["quantity"] if current else 0
             if qty < item["stock"]:
-                _upsert_cart_quantity(db, digest, item["id"], qty + 1)
+                _upsert_cart_quantity(db, account["id"], item["id"], qty + 1)
                 added += 1
         return added
 
@@ -488,13 +506,13 @@ def reorder(token: str, order_id: int) -> int:
             if row["archived"] or row["stock"] <= 0:
                 continue
             current = db.execute(
-                "SELECT quantity FROM cart WHERE session_digest = ? AND product_id = ?",
-                (digest, row["product_id"]),
+                "SELECT quantity FROM user_cart WHERE user_id = ? AND product_id = ?",
+                (account["id"], row["product_id"]),
             ).fetchone()
             cur_qty = current["quantity"] if current else 0
             target_qty = min(row["stock"], cur_qty + row["quantity"])
             if target_qty > cur_qty:
-                _upsert_cart_quantity(db, digest, row["product_id"], target_qty)
+                _upsert_cart_quantity(db, account["id"], row["product_id"], target_qty)
                 added += 1
         return added
 
@@ -502,14 +520,14 @@ def reorder(token: str, order_id: int) -> int:
 def adjust_cart(token: str, product_id: int, change: int) -> None:
     digest = token_hash(token)
     with connection(write=True) as db:
-        _require_role(db, digest, "user")
+        account = _require_role(db, digest, "user")
         current = db.execute(
-            "SELECT quantity FROM cart WHERE session_digest = ? AND product_id = ?",
-            (digest, product_id),
+            "SELECT quantity FROM user_cart WHERE user_id = ? AND product_id = ?",
+            (account["id"], product_id),
         ).fetchone()
         quantity = (current["quantity"] if current else 0) + change
         if change == 0 or quantity <= 0:
-            db.execute("DELETE FROM cart WHERE session_digest = ? AND product_id = ?", (digest, product_id))
+            db.execute("DELETE FROM user_cart WHERE user_id = ? AND product_id = ?", (account["id"], product_id))
             return
         if change > 0:
             item = db.execute("SELECT name, stock, archived FROM products WHERE id = ?", (product_id,)).fetchone()
@@ -517,14 +535,14 @@ def adjust_cart(token: str, product_id: int, change: int) -> None:
                 raise StoreError("This item is no longer available.")
             if quantity > item["stock"]:
                 raise StoreError(f"Only {item['stock']} in stock for {item['name']}.")
-        _upsert_cart_quantity(db, digest, product_id, quantity)
+        _upsert_cart_quantity(db, account["id"], product_id, quantity)
 
 
 def clear_cart(token: str) -> None:
     digest = token_hash(token)
     with connection(write=True) as db:
-        _require_role(db, digest, "user")
-        db.execute("DELETE FROM cart WHERE session_digest = ?", (digest,))
+        account = _require_role(db, digest, "user")
+        db.execute("DELETE FROM user_cart WHERE user_id = ?", (account["id"],))
 
 
 def checkout(token: str, expected_total: int, note: str = "") -> tuple[int, int]:
@@ -532,7 +550,7 @@ def checkout(token: str, expected_total: int, note: str = "") -> tuple[int, int]
     clean_note = note.strip()[:180]
     with connection(write=True) as db:
         account = _require_role(db, digest, "user")
-        items = _cart(db, digest)
+        items = _cart(db, account["id"])
         if not items:
             raise StoreError("Add an item before checking out.")
         for item in items:
@@ -557,5 +575,5 @@ def checkout(token: str, expected_total: int, note: str = "") -> tuple[int, int]
                 """,
                 (order_id, item["id"], item["name"], item["quantity"], item["price"]),
             )
-        db.execute("DELETE FROM cart WHERE session_digest = ?", (digest,))
+        db.execute("DELETE FROM user_cart WHERE user_id = ?", (account["id"],))
         return int(order_id), total

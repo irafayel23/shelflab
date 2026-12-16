@@ -579,7 +579,7 @@ class StoreState(rx.State):
 
         # Limit remote polling while keeping the offline demo responsive.
         while True:
-            await asyncio.sleep(5 if db.DATABASE_URL else 1)
+            await asyncio.sleep(3 if db.DATABASE_URL else 1)
             async with self:
                 if (
                     generation != self._watch_generation

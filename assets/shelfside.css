@@ -242,7 +242,7 @@ body {
 }
 .login-intro { margin-top: 4px; font-size: 13.5px; }
 .login-form { display: grid; gap: clamp(9px, 1.5dvh, 13px); margin-top: clamp(12px, 2dvh, 18px); }
-.auth-footer { margin-top: clamp(10px, 1.8dvh, 16px); justify-content: center; }
+.auth-footer { margin-top: clamp(10px, 1.8dvh, 16px); justify-content: center; flex-wrap: wrap; text-align: center; }
 .field { display: grid; gap: 6px; font-size: 13.5px; font-weight: 650; color: var(--espresso); }
 .radix-themes .field .rt-TextFieldRoot,
 .radix-themes .field .rt-TextAreaRoot { background-color: #fffdfa; }
@@ -567,7 +567,7 @@ body {
 .empty-icon { margin-bottom: 5px; background: var(--accent-soft); color: var(--accent); }
 
 /* Dialogs */
-.dialog { background: white; }
+.dialog { background: white; max-height: 90dvh; overflow-y: auto; }
 .dialog-intro { margin-bottom: 16px; font-size: 14px; }
 .editor-form { display: grid; gap: 13px; }
 .editor-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -993,7 +993,7 @@ body {
 @media (max-width: 860px) {
   .login-layout { height: auto; min-height: 100dvh; overflow: visible; grid-template-columns: 1fr; }
   .auth-side { height: auto; overflow: visible; }
-  .atelier-showcase { height: auto; overflow: visible; display: flex; padding: 24px; }
+  .atelier-showcase { height: auto; overflow: visible; display: flex; flex-direction: column; gap: 16px; padding: 24px 20px; }
   .bento-gallery { display: none; }
 }
 
@@ -1004,8 +1004,12 @@ body {
   .inventory-filters, .shop-controls { flex-wrap: wrap; }
   .cart-panel { position: static; }
   .mobile-cart-bar { display: flex; }
+  .qv-dialog { max-height: 90dvh; overflow-y: auto !important; }
   .qv-grid { grid-template-columns: 1fr; }
   .qv-media { min-height: 210px; aspect-ratio: 1.5; }
+  .qv-body { padding: 18px 18px 20px; }
+  .radix-themes .qv-title { font-size: 24px !important; }
+  [data-sonner-toaster][data-y-position="bottom"] { bottom: 76px !important; }
 }
 
 @media (max-width: 540px) {
@@ -1016,6 +1020,8 @@ body {
   .header-inner > div:first-child { gap: 10px; }
   .brand-word { font-size: 18.5px; }
   .header-inner .brand-mark { width: 32px; height: 32px; }
+  .showcase-copy h2 { font-size: clamp(24px, 7vw, 32px); }
+  .perk-pill { white-space: nowrap; font-size: 12px; }
   .page-heading { align-items: start; flex-direction: column; margin-bottom: 12px; }
   .stats { gap: 8px; margin-bottom: 14px; }
   .stat { padding: 12px 11px; flex-direction: column; align-items: start; gap: 8px; }
@@ -1023,6 +1029,8 @@ body {
   .stat-icon svg { width: 17px; }
   .stat-label { font-size: 11px; }
   .stat-value { font-size: 20px; }
+  .tabs { max-width: 100%; flex-wrap: wrap; }
+  .radix-themes .tab { padding-inline: 10px; font-size: 13px; gap: 5px; white-space: nowrap; }
   .inventory-heading { align-items: start; flex-direction: column; }
   .inventory-filters { width: 100%; flex-wrap: wrap; }
   .inventory-filters .search-field { width: 100%; flex: 1 1 100%; }
@@ -1035,13 +1043,26 @@ body {
   .saved-grid-wrap { padding: 12px; }
   .product-details { padding: 11px; }
   .product-top { min-height: 98px; }
-  .product-top .stock-badge { top: 6px; right: 6px; }
+  .product-top .stock-badge { top: 6px; right: 6px; padding: 3px 7px; font-size: 10.5px; }
   .wishlist-btn { top: 6px; left: 6px; width: 28px; height: 28px; }
   .quick-view-pill { display: none; }
   .radix-themes .product-title { font-size: 15px; }
+  .product-price { font-size: 14.5px; }
+  .radix-themes .product-bottom > button { padding-inline: 11px; font-size: 13px; }
   .editor-columns { grid-template-columns: 1fr; }
   .order-card-list { padding: 12px; }
   .order-card { padding: 13px; }
+  .order-tracker { padding: 7px 8px; gap: 4px !important; }
+  .tracker-label { font-size: 10.5px; }
+  .tracker-line { min-width: 8px; }
+}
+
+@media (max-width: 420px) {
+  .login-panel { padding: 18px 16px; }
+  .radix-themes .auth-tab { padding-inline: 8px; font-size: 13px; white-space: nowrap; }
+  .radix-themes .tab { padding-inline: 7px; font-size: 12px; gap: 4px; }
+  .brand-word { font-size: 17.5px; }
+  .role-label { font-size: 12px; padding-left: 8px; white-space: nowrap; }
 }
 
 @media (max-width: 360px) {
