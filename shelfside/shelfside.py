@@ -316,6 +316,7 @@ def category_icon(category: rx.Var[str], size: int = 23) -> rx.Component:
         ("paper", icon("notebook-pen", size)),
         ("writing", icon("pen-line", size)),
         ("organization", icon("folder", size)),
+        ("desk", icon("layers", size)),
         icon("package", size),
     )
 

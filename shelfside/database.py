@@ -17,12 +17,18 @@ Row = sqlite3.Row | dict
 SESSION_SECONDS = 8 * 60 * 60
 ORDER_STATUSES = ("Confirmed", "Preparing", "Completed")
 PRODUCTS = [
-    ("Grid Notebook", "Paper", "A5 notebook with 80 dotted pages.", 12900, 24),
-    ("Fine Point Gel Pen", "Writing", "0.5 mm black ink for everyday notes.", 3900, 52),
-    ("Pastel Highlighters", "Writing", "Four soft colors with chisel tips.", 11900, 4),
-    ("Index Tabs", "Organization", "Five colors of repositionable page flags.", 5500, 18),
-    ("Kraft Folder", "Organization", "A4 folder with two inside pockets.", 4900, 12),
-    ("Weekly Desk Pad", "Paper", "Tear-off planner with 50 undated sheets.", 15900, 0),
+    ("Grid Notebook", "Paper", "A5 notebook with 80 dotted pages.", 12900, 24, ""),
+    ("Fine Point Gel Pen", "Writing", "0.5 mm black ink for everyday notes.", 3900, 52, ""),
+    ("Pastel Highlighters", "Writing", "Four soft colors with chisel tips.", 11900, 4, ""),
+    ("Index Tabs", "Organization", "Five colors of repositionable page flags.", 5500, 18, ""),
+    ("Kraft Folder", "Organization", "A4 folder with two inside pockets.", 4900, 12, ""),
+    ("Weekly Desk Pad", "Paper", "Tear-off planner with 50 undated sheets.", 15900, 0, ""),
+    ("Linen Sketchbook", "Paper", "B5 hardcover sketchbook with 160 GSM cream drawing paper.", 24900, 16, "/products/linen-sketchbook.png"),
+    ("Brass Fountain Pen", "Writing", "Weighted brushed brass barrel with smooth fine nib.", 38900, 9, "/products/brass-fountain-pen.png"),
+    ("Botanical Washi Set", "Desk", "Four matte Japanese paper tapes in muted earth tones.", 14500, 28, "/products/botanical-washi-set.png"),
+    ("Matte Binder Clips", "Organization", "Twelve terracotta and charcoal steel clips in a tin.", 8900, 34, "/products/matte-binder-clips.png"),
+    ("Grid Sticky Notes", "Paper", "Three square 5 mm grid memo pads with soft adhesive.", 6900, 44, "/products/grid-sticky-notes.png"),
+    ("Walnut Pen Tray", "Desk", "Carved solid walnut valet tray for pens and desk clips.", 29500, 3, "/products/walnut-pen-tray.png"),
 ]
 
 
@@ -187,7 +193,7 @@ def initialize() -> None:
                     (username, name, role, salt, password_hash(password, salt)),
                 )
             db.executemany(
-                "INSERT INTO products (name, category, description, price, stock) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO products (name, category, description, price, stock, image_url) VALUES (?, ?, ?, ?, ?, ?)",
                 PRODUCTS,
             )
 

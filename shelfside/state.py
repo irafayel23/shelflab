@@ -16,7 +16,7 @@ ROLE_HOME = {"admin": "/admin", "user": "/shop"}
 LOW_STOCK = 5
 OVERSTOCK = 40
 FREE_DELIVERY_CENTS = 30000  # ₱300.00
-CATEGORIES = ("Paper", "Writing", "Organization", "Uncategorized")
+CATEGORIES = ("Paper", "Writing", "Organization", "Desk", "Uncategorized")
 ORDER_STATUSES = db.ORDER_STATUSES
 SHOP_SORTS = ("Featured", "Price: Low to high", "Price: High to low", "Name: A–Z")
 
@@ -322,7 +322,7 @@ class StoreState(rx.State):
         counts: dict[str, int] = {}
         for item in active:
             counts[item["category"]] = counts.get(item["category"], 0) + 1
-        tones = {"Paper": "terracotta", "Writing": "espresso", "Organization": "gold", "Uncategorized": "sage"}
+        tones = {"Paper": "terracotta", "Writing": "espresso", "Organization": "gold", "Desk": "sage", "Uncategorized": "sage"}
         ordered_names = [cat for cat in CATEGORIES if cat in counts]
         for extra in sorted(counts):
             if extra not in ordered_names:
@@ -363,7 +363,7 @@ class StoreState(rx.State):
     @rx.var
     def editor_preview_valid(self) -> bool:
         url = self.editor_image_url.strip()
-        return url.startswith("https://") or url.startswith("http://")
+        return url.startswith("https://") or url.startswith("http://") or url.startswith("/products/")
 
     def _clear_view(self) -> None:
         self.access = ""
@@ -739,8 +739,8 @@ class StoreState(rx.State):
         if category not in self.editor_categories:
             self.editor_error = "Choose a category from the list."
             return
-        if image_url and (len(image_url) > 500 or not re.match(r"^https?://[^\s]+$", image_url)):
-            self.editor_error = "Image URL must start with http:// or https:// (or leave blank)."
+        if image_url and (len(image_url) > 500 or not re.match(r"^(https?://|/products/)[^\s]+$", image_url)):
+            self.editor_error = "Image URL must start with http://, https://, or /products/ (or leave blank)."
             return
         if not re.fullmatch(r"[0-9]{1,7}(?:\.[0-9]{1,2})?", price) or Decimal(price) <= 0:
             self.editor_error = "Enter a price above zero with up to two decimal places."
