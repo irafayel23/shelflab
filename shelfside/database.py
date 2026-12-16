@@ -143,12 +143,18 @@ def initialize() -> None:
                 quantity INTEGER NOT NULL CHECK(quantity > 0),
                 PRIMARY KEY (session_digest, product_id)
             );
+            CREATE TABLE IF NOT EXISTS wishlist (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+                PRIMARY KEY (user_id, product_id)
+            );
             CREATE TABLE IF NOT EXISTS orders (
                 id {key} PRIMARY KEY,
                 user_id INTEGER NOT NULL REFERENCES users(id),
                 placed_at TEXT NOT NULL DEFAULT ({timestamp}),
                 total BIGINT NOT NULL CHECK(total > 0),
-                status TEXT NOT NULL DEFAULT 'Confirmed'
+                status TEXT NOT NULL DEFAULT 'Confirmed',
+                note TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS order_items (
                 order_id INTEGER NOT NULL REFERENCES orders(id),
@@ -165,6 +171,7 @@ def initialize() -> None:
                 db.execute(statement)
         _ensure_column(db, "products", "image_url", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(db, "orders", "status", "TEXT NOT NULL DEFAULT 'Confirmed'")
+        _ensure_column(db, "orders", "note", "TEXT NOT NULL DEFAULT ''")
         if not db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
             admin = os.getenv("SHELFLAB_ADMIN_PASSWORD", "")
             shopper = os.getenv("SHELFLAB_SHOPPER_PASSWORD", "")
@@ -257,13 +264,13 @@ def _require_role(db: sqlite3.Connection | Postgres, digest: str, role: str) -> 
 def _orders_query(where_clause: str = "") -> str:
     aggregate = "STRING_AGG" if DATABASE_URL else "GROUP_CONCAT"
     return f"""
-        SELECT orders.id, orders.placed_at, orders.total, orders.status, users.name AS customer,
+        SELECT orders.id, orders.placed_at, orders.total, orders.status, orders.note, users.name AS customer,
                SUM(order_items.quantity) AS units,
                {aggregate}(order_items.product_name || ' × ' || order_items.quantity, ', ') AS items
         FROM orders JOIN users ON orders.user_id = users.id
         JOIN order_items ON order_items.order_id = orders.id
         {where_clause}
-        GROUP BY orders.id, orders.placed_at, orders.total, orders.status, users.name
+        GROUP BY orders.id, orders.placed_at, orders.total, orders.status, orders.note, users.name
         ORDER BY orders.id DESC
     """
 
@@ -325,12 +332,27 @@ def delete_product(token: str, product_id: int, version: int) -> None:
         if db.execute("SELECT 1 FROM order_items WHERE product_id = ? LIMIT 1", (product_id,)).fetchone():
             raise StoreError("This product is part of past orders and can't be deleted. Archive it instead to hide it from shoppers.")
         db.execute("DELETE FROM cart WHERE product_id = ?", (product_id,))
+        db.execute("DELETE FROM wishlist WHERE product_id = ?", (product_id,))
         changed = db.execute(
             "DELETE FROM products WHERE id = ? AND version = ?",
             (product_id, version),
         ).rowcount
         if not changed:
             raise StoreError("This item has changed. Refresh and try again.")
+
+
+def quick_adjust_stock(token: str, product_id: int, delta: int) -> int:
+    with connection(write=True) as db:
+        _require_role(db, token_hash(token), "admin")
+        row = db.execute("SELECT stock FROM products WHERE id = ?", (product_id,)).fetchone()
+        if row is None:
+            raise StoreError("Product not found.")
+        new_stock = max(0, min(999_999, int(row["stock"]) + delta))
+        db.execute(
+            "UPDATE products SET stock = ?, version = version + 1 WHERE id = ?",
+            (new_stock, product_id),
+        )
+        return new_stock
 
 
 def update_order_status(token: str, order_id: int, status: str) -> None:
@@ -358,7 +380,17 @@ def _cart(db: sqlite3.Connection | Postgres, digest: str) -> list[Row]:
     ).fetchall()
 
 
-def shop_snapshot(token: str) -> tuple[list[Row], list[Row], list[Row]]:
+def _upsert_cart_quantity(db: sqlite3.Connection | Postgres, digest: str, product_id: int, quantity: int) -> None:
+    db.execute(
+        """
+        INSERT INTO cart (session_digest, product_id, quantity) VALUES (?, ?, ?)
+        ON CONFLICT(session_digest, product_id) DO UPDATE SET quantity = excluded.quantity
+        """,
+        (digest, product_id, quantity),
+    )
+
+
+def shop_snapshot(token: str) -> tuple[list[Row], list[Row], list[Row], list[int]]:
     digest = token_hash(token)
     with connection() as db:
         account = _require_role(db, digest, "user")
@@ -369,7 +401,96 @@ def shop_snapshot(token: str) -> tuple[list[Row], list[Row], list[Row]]:
             _orders_query("WHERE orders.user_id = ?"),
             (account["id"],),
         ).fetchall()
-        return products, _cart(db, digest), my_orders
+        wishlist_rows = db.execute(
+            "SELECT product_id FROM wishlist WHERE user_id = ?",
+            (account["id"],),
+        ).fetchall()
+        wishlist_ids = [int(r["product_id"]) for r in wishlist_rows]
+        return products, _cart(db, digest), my_orders, wishlist_ids
+
+
+def toggle_wishlist(token: str, product_id: int) -> bool:
+    digest = token_hash(token)
+    with connection(write=True) as db:
+        account = _require_role(db, digest, "user")
+        existing = db.execute(
+            "SELECT 1 FROM wishlist WHERE user_id = ? AND product_id = ?",
+            (account["id"], product_id),
+        ).fetchone()
+        if existing:
+            db.execute(
+                "DELETE FROM wishlist WHERE user_id = ? AND product_id = ?",
+                (account["id"], product_id),
+            )
+            return False
+        item = db.execute("SELECT archived FROM products WHERE id = ?", (product_id,)).fetchone()
+        if item is None or item["archived"]:
+            raise StoreError("This item is no longer available.")
+        db.execute(
+            "INSERT INTO wishlist (user_id, product_id) VALUES (?, ?)",
+            (account["id"], product_id),
+        )
+        return True
+
+
+def move_wishlist_to_cart(token: str) -> int:
+    digest = token_hash(token)
+    with connection(write=True) as db:
+        account = _require_role(db, digest, "user")
+        saved = db.execute(
+            """
+            SELECT products.id, products.stock FROM wishlist
+            JOIN products ON products.id = wishlist.product_id
+            WHERE wishlist.user_id = ? AND products.archived = 0 AND products.stock > 0
+            """,
+            (account["id"],),
+        ).fetchall()
+        added = 0
+        for item in saved:
+            current = db.execute(
+                "SELECT quantity FROM cart WHERE session_digest = ? AND product_id = ?",
+                (digest, item["id"]),
+            ).fetchone()
+            qty = current["quantity"] if current else 0
+            if qty < item["stock"]:
+                _upsert_cart_quantity(db, digest, item["id"], qty + 1)
+                added += 1
+        return added
+
+
+def reorder(token: str, order_id: int) -> int:
+    digest = token_hash(token)
+    with connection(write=True) as db:
+        account = _require_role(db, digest, "user")
+        order = db.execute(
+            "SELECT id FROM orders WHERE id = ? AND user_id = ?",
+            (order_id, account["id"]),
+        ).fetchone()
+        if order is None:
+            raise StoreError("Order not found.")
+        rows = db.execute(
+            """
+            SELECT order_items.product_id, order_items.quantity, products.stock, products.archived
+            FROM order_items
+            JOIN products ON products.id = order_items.product_id
+            WHERE order_items.order_id = ?
+            """,
+            (order_id,),
+        ).fetchall()
+        added = 0
+        for row in rows:
+            if row["archived"] or row["stock"] <= 0:
+                continue
+            current = db.execute(
+                "SELECT quantity FROM cart WHERE session_digest = ? AND product_id = ?",
+                (digest, row["product_id"]),
+            ).fetchone()
+            cur_qty = current["quantity"] if current else 0
+            target_qty = min(row["stock"], cur_qty + row["quantity"])
+            if target_qty > cur_qty:
+                _upsert_cart_quantity(db, digest, row["product_id"], target_qty)
+                added += 1
+        return added
 
 
 def adjust_cart(token: str, product_id: int, change: int) -> None:
@@ -390,13 +511,7 @@ def adjust_cart(token: str, product_id: int, change: int) -> None:
                 raise StoreError("This item is no longer available.")
             if quantity > item["stock"]:
                 raise StoreError(f"Only {item['stock']} in stock for {item['name']}.")
-        db.execute(
-            """
-            INSERT INTO cart (session_digest, product_id, quantity) VALUES (?, ?, ?)
-            ON CONFLICT(session_digest, product_id) DO UPDATE SET quantity = excluded.quantity
-            """,
-            (digest, product_id, quantity),
-        )
+        _upsert_cart_quantity(db, digest, product_id, quantity)
 
 
 def clear_cart(token: str) -> None:
@@ -406,8 +521,9 @@ def clear_cart(token: str) -> None:
         db.execute("DELETE FROM cart WHERE session_digest = ?", (digest,))
 
 
-def checkout(token: str, expected_total: int) -> tuple[int, int]:
+def checkout(token: str, expected_total: int, note: str = "") -> tuple[int, int]:
     digest = token_hash(token)
+    clean_note = note.strip()[:180]
     with connection(write=True) as db:
         account = _require_role(db, digest, "user")
         items = _cart(db, digest)
@@ -420,8 +536,8 @@ def checkout(token: str, expected_total: int) -> tuple[int, int]:
         if total != expected_total:
             raise StoreError("The cart total changed. Review the updated total and try again.")
         order_id = db.execute(
-            "INSERT INTO orders (user_id, total, status) VALUES (?, ?, 'Confirmed') RETURNING id",
-            (account["id"], total),
+            "INSERT INTO orders (user_id, total, status, note) VALUES (?, ?, 'Confirmed', ?) RETURNING id",
+            (account["id"], total, clean_note),
         ).fetchone()["id"]
         for item in items:
             db.execute(

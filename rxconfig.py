@@ -13,7 +13,7 @@ config = rx.Config(
     trusted_proxy_hops=1,
     plugins=[
         rx.plugins.RadixThemesPlugin(
-            theme=rx.theme(appearance="light", accent_color="grass", radius="medium"),
+            theme=rx.theme(appearance="light", accent_color="tomato", radius="medium"),
         ),
     ],
     disable_plugins=[rx.plugins.SitemapPlugin],

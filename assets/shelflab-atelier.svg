@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="terracotta-tile" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#b44c2e"/>
+      <stop offset="100%" stop-color="#923920"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#terracotta-tile)"/>
+  <rect x="4.5" y="4.5" width="55" height="55" rx="13.5" stroke="#faf6f0" stroke-opacity="0.22" stroke-width="1.5"/>
+  <!-- Architectural open folio / journal & desk shelf lines -->
+  <path d="M16 19.5C16 17.8431 17.3431 16.5 19 16.5H30.5C31.3284 16.5 32 17.1716 32 18V45.5C32 45.5 29.2 43.8 23.5 43.8H19C17.3431 43.8 16 42.4569 16 40.8V19.5Z" stroke="#faf6f0" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M48 19.5C48 17.8431 46.6569 16.5 45 16.5H33.5C32.6716 16.5 32 17.1716 32 18V45.5C32 45.5 34.8 43.8 40.5 43.8H45C46.6569 43.8 48 42.4569 48 40.8V19.5Z" stroke="#faf6f0" stroke-width="2.6" stroke-linejoin="round"/>
+  <!-- Minimal ruled lines on left page -->
+  <line x1="20.5" y1="24" x2="27.5" y2="24" stroke="#faf6f0" stroke-opacity="0.65" stroke-width="2" stroke-linecap="round"/>
+  <line x1="20.5" y1="29.5" x2="27.5" y2="29.5" stroke="#faf6f0" stroke-opacity="0.65" stroke-width="2" stroke-linecap="round"/>
+  <line x1="20.5" y1="35" x2="25.5" y2="35" stroke="#faf6f0" stroke-opacity="0.65" stroke-width="2" stroke-linecap="round"/>
+  <!-- Warm gold bookmark ribbon on right folio -->
+  <path d="M38.5 16.5H43.5V31.5L41 29.2L38.5 31.5V16.5Z" fill="#f1c98a"/>
+  <!-- Clean desk shelf plinth -->
+  <line x1="14" y1="50" x2="50" y2="50" stroke="#faf6f0" stroke-width="2.8" stroke-linecap="round"/>
+</svg>

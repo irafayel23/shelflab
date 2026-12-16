@@ -15,6 +15,7 @@ from .database import Row
 ROLE_HOME = {"admin": "/admin", "user": "/shop"}
 LOW_STOCK = 5
 OVERSTOCK = 40
+FREE_DELIVERY_CENTS = 30000  # ₱300.00
 CATEGORIES = ("Paper", "Writing", "Organization", "Uncategorized")
 ORDER_STATUSES = db.ORDER_STATUSES
 SHOP_SORTS = ("Featured", "Price: Low to high", "Price: High to low", "Name: A–Z")
@@ -35,6 +36,7 @@ class Product(TypedDict):
     has_orders: bool
     image_url: str
     in_cart: int
+    wishlisted: bool
     status: str
     tone: str
 
@@ -42,6 +44,8 @@ class Product(TypedDict):
 class CartLine(TypedDict):
     id: int
     name: str
+    category: str
+    image_url: str
     quantity: int
     subtotal: str
     issue: str
@@ -59,13 +63,23 @@ class Order(TypedDict):
     total_cents: int
     status: str
     status_tone: str
+    status_step: int
+    note: str
+
+
+class CategoryShare(TypedDict):
+    name: str
+    count: int
+    percent: int
+    percent_css: str
+    tone: str
 
 
 EMPTY_PRODUCT: Product = {
     "id": 0, "version": 0, "name": "", "category": "", "description": "",
     "price": "", "price_cents": 0, "price_input": "", "stock": 0, "stock_input": "",
     "archived": False, "has_orders": False, "image_url": "", "in_cart": 0,
-    "status": "", "tone": "",
+    "wishlisted": False, "status": "", "tone": "",
 }
 
 
@@ -80,6 +94,14 @@ def status_tone(status: str) -> str:
         "Preparing": "amber",
         "Completed": "green",
     }.get(status, "muted")
+
+
+def status_step_num(status: str) -> int:
+    return {
+        "Confirmed": 1,
+        "Preparing": 2,
+        "Completed": 3,
+    }.get(status, 1)
 
 
 def product_view(row: Row) -> Product:
@@ -104,7 +126,7 @@ def product_view(row: Row) -> Product:
         "price_input": f"{Decimal(row['price']) / 100:.2f}",
         "stock": stock, "stock_input": str(stock), "archived": bool(row["archived"]),
         "has_orders": has_orders, "image_url": image_url,
-        "in_cart": 0, "status": status, "tone": tone,
+        "in_cart": 0, "wishlisted": False, "status": status, "tone": tone,
     }
 
 
@@ -114,8 +136,11 @@ def cart_line(row: Row) -> CartLine:
         issue = "Item unavailable. Remove it to check out."
     elif row["quantity"] > row["stock"]:
         issue = f"Only {row['stock']} left in stock."
+    keys = row.keys()
+    image_url = str(row["image_url"] or "") if "image_url" in keys else ""
     return {
-        "id": row["id"], "name": row["name"], "quantity": row["quantity"],
+        "id": row["id"], "name": row["name"], "category": row["category"],
+        "image_url": image_url, "quantity": row["quantity"],
         "subtotal": money(row["price"] * row["quantity"]),
         "issue": issue, "can_add": not row["archived"] and row["quantity"] < row["stock"],
     }
@@ -125,6 +150,7 @@ def order_view(row: Row) -> Order:
     manila_time = datetime.fromisoformat(row["placed_at"]) + timedelta(hours=8)
     keys = row.keys()
     order_status = str(row["status"]) if "status" in keys and row["status"] else "Confirmed"
+    note = str(row["note"] or "") if "note" in keys else ""
     return {
         "id": int(row["id"]),
         "number": f"#{row['id']:04d}",
@@ -136,6 +162,8 @@ def order_view(row: Row) -> Order:
         "total_cents": int(row["total"]),
         "status": order_status,
         "status_tone": status_tone(order_status),
+        "status_step": status_step_num(order_status),
+        "note": note,
     }
 
 
@@ -145,9 +173,15 @@ class StoreState(rx.State):
     display_name: str = ""
     auth_mode: str = "login"
     auth_error: str = ""
+    show_login_password: bool = False
+    show_reg_password: bool = False
+    show_reg_confirm: bool = False
+    reg_password: str = ""
+    reg_confirm: str = ""
     products: list[Product] = []
     orders: list[Order] = []
     my_orders: list[Order] = []
+    wishlist_ids: list[int] = []
     cart: list[CartLine] = []
     cart_total: int = 0
     query: str = ""
@@ -157,6 +191,9 @@ class StoreState(rx.State):
     admin_category: str = "All categories"
     shop_category: str = ""
     shop_sort: str = "Featured"
+    in_stock_only: bool = False
+    quick_view_id: int = 0
+    order_note: str = ""
     order_query: str = ""
     order_status_filter: str = "All statuses"
     editor_open: bool = False
@@ -178,10 +215,11 @@ class StoreState(rx.State):
             if query in " ".join((item["name"], item["category"], item["description"])).casefold()
             and (self.stock_filter != "Active" or not item["archived"])
             and (self.stock_filter != "Archived" or item["archived"])
-            and (self.stock_filter != "Low stock" or (not item["archived"] and 0 < item["stock"] <= LOW_STOCK))
+            and (self.stock_filter != "Low stock" or (not item["archived"] and item["stock"] <= LOW_STOCK))
             and (self.stock_filter != "Out of stock" or (not item["archived"] and item["stock"] == 0))
             and (self.admin_category == "All categories" or item["category"] == self.admin_category)
             and (not self.shop_category or item["category"] == self.shop_category)
+            and (not self.in_stock_only or item["stock"] > 0)
         ]
         if self.access == "user":
             if self.shop_sort == "Price: Low to high":
@@ -193,11 +231,29 @@ class StoreState(rx.State):
         return items
 
     @rx.var
+    def saved_products(self) -> list[Product]:
+        return [item for item in self.products if item["wishlisted"]]
+
+    @rx.var
+    def saved_count(self) -> int:
+        return sum(1 for item in self.products if item["wishlisted"])
+
+    @rx.var
+    def quick_view_product(self) -> Product:
+        if not self.quick_view_id:
+            return EMPTY_PRODUCT
+        return next((item for item in self.products if item["id"] == self.quick_view_id), EMPTY_PRODUCT)
+
+    @rx.var
+    def quick_view_open(self) -> bool:
+        return self.quick_view_id != 0 and self.quick_view_product["id"] != 0
+
+    @rx.var
     def visible_orders(self) -> list[Order]:
         q = self.order_query.strip().casefold()
         return [
             order for order in self.orders
-            if (not q or q in " ".join((order["number"], order["customer"], order["items"], order["status"])).casefold())
+            if (not q or q in " ".join((order["number"], order["customer"], order["items"], order["status"], order["note"])).casefold())
             and (self.order_status_filter == "All statuses" or order["status"] == self.order_status_filter)
         ]
 
@@ -245,6 +301,66 @@ class StoreState(rx.State):
         return money(self.cart_total)
 
     @rx.var
+    def free_delivery_unlocked(self) -> bool:
+        return self.cart_total >= FREE_DELIVERY_CENTS
+
+    @rx.var
+    def free_delivery_remaining_text(self) -> str:
+        return money(max(0, FREE_DELIVERY_CENTS - self.cart_total))
+
+    @rx.var
+    def free_delivery_percent(self) -> str:
+        pct = min(100, int((self.cart_total / FREE_DELIVERY_CENTS) * 100)) if FREE_DELIVERY_CENTS else 100
+        return f"{pct}%"
+
+    @rx.var
+    def category_breakdown(self) -> list[CategoryShare]:
+        active = [item for item in self.products if not item["archived"]]
+        total = len(active)
+        if not total:
+            return []
+        counts: dict[str, int] = {}
+        for item in active:
+            counts[item["category"]] = counts.get(item["category"], 0) + 1
+        tones = {"Paper": "terracotta", "Writing": "espresso", "Organization": "gold", "Uncategorized": "sage"}
+        ordered_names = [cat for cat in CATEGORIES if cat in counts]
+        for extra in sorted(counts):
+            if extra not in ordered_names:
+                ordered_names.append(extra)
+        result: list[CategoryShare] = []
+        for idx, name in enumerate(ordered_names):
+            cnt = counts[name]
+            pct = max(8, round((cnt / total) * 100))
+            tone = tones.get(name, ("terracotta", "espresso", "gold", "sage")[idx % 4])
+            result.append({
+                "name": name,
+                "count": cnt,
+                "percent": pct,
+                "percent_css": f"{pct}%",
+                "tone": tone,
+            })
+        return result
+
+    @rx.var
+    def reg_password_hint(self) -> str:
+        pw = self.reg_password
+        confirm = self.reg_confirm
+        if not pw and not confirm:
+            return "Use at least 8 characters."
+        if len(pw) < 8:
+            rem = 8 - len(pw)
+            return f"{rem} more character{'s' if rem != 1 else ''} needed."
+        if not confirm:
+            return "Good length — repeat password to confirm."
+        if pw != confirm:
+            return "Passwords do not match yet."
+        return "Passwords match and meet length requirement."
+
+    @rx.var
+    def reg_password_ok(self) -> bool:
+        return len(self.reg_password) >= 8 and self.reg_password == self.reg_confirm
+
+    @rx.var
     def editor_preview_valid(self) -> bool:
         url = self.editor_image_url.strip()
         return url.startswith("https://") or url.startswith("http://")
@@ -252,9 +368,15 @@ class StoreState(rx.State):
     def _clear_view(self) -> None:
         self.access = ""
         self.display_name = ""
+        self.show_login_password = False
+        self.show_reg_password = False
+        self.show_reg_confirm = False
+        self.reg_password = ""
+        self.reg_confirm = ""
         self.products = []
         self.orders = []
         self.my_orders = []
+        self.wishlist_ids = []
         self.cart = []
         self.cart_total = 0
         self.confirmation = ""
@@ -263,6 +385,9 @@ class StoreState(rx.State):
         self.admin_category = "All categories"
         self.shop_category = ""
         self.shop_sort = "Featured"
+        self.in_stock_only = False
+        self.quick_view_id = 0
+        self.order_note = ""
         self.order_query = ""
         self.order_status_filter = "All statuses"
         self.tab = "inventory"
@@ -295,13 +420,17 @@ class StoreState(rx.State):
         return db.shop_snapshot(token)
 
     def _apply_snapshot(self, snapshot) -> None:
+        saved_set: set[int] = set()
         if self.access == "admin":
             products, orders = snapshot
             order_list = [order_view(row) for row in orders]
             if order_list != self.orders:
                 self.orders = order_list
         else:
-            products, cart, my_orders = snapshot
+            products, cart, my_orders, wishlist_ids = snapshot
+            saved_set = set(wishlist_ids)
+            if wishlist_ids != self.wishlist_ids:
+                self.wishlist_ids = wishlist_ids
             lines = [cart_line(row) for row in cart]
             total = sum(row["price"] * row["quantity"] for row in cart)
             if lines != self.cart:
@@ -315,6 +444,7 @@ class StoreState(rx.State):
         quantities = {line["id"]: line["quantity"] for line in self.cart}
         for product in product_list:
             product["in_cart"] = quantities.get(product["id"], 0)
+            product["wishlisted"] = product["id"] in saved_set
         if self.shop_category and not any(item["category"] == self.shop_category for item in product_list):
             self.shop_category = ""
         if (
@@ -359,6 +489,35 @@ class StoreState(rx.State):
         if mode in ("login", "register"):
             self.auth_mode = mode
             self.auth_error = ""
+            self.show_login_password = False
+            self.show_reg_password = False
+            self.show_reg_confirm = False
+            self.reg_password = ""
+            self.reg_confirm = ""
+
+    @rx.event
+    def toggle_login_password(self):
+        self.show_login_password = not self.show_login_password
+
+    @rx.event
+    def toggle_reg_password(self):
+        self.show_reg_password = not self.show_reg_password
+
+    @rx.event
+    def toggle_reg_confirm(self):
+        self.show_reg_confirm = not self.show_reg_confirm
+
+    @rx.event
+    def set_reg_password(self, value: str):
+        self.reg_password = value
+
+    @rx.event
+    def set_reg_confirm(self, value: str):
+        self.reg_confirm = value
+
+    @rx.event
+    def set_order_note(self, value: str):
+        self.order_note = value
 
     @rx.event
     async def sign_in(self, form: dict[str, str]):
@@ -376,8 +535,8 @@ class StoreState(rx.State):
     async def sign_up(self, form: dict[str, str]):
         name = form.get("name", "").strip()
         username = form.get("username", "").strip().lower()
-        password = form.get("password", "")
-        confirm = form.get("confirm_password", "")
+        password = form.get("password") or self.reg_password
+        confirm = form.get("confirm_password") or self.reg_confirm
         if not name or len(name) > 60:
             self.auth_error = "Enter your display name (up to 60 characters)."
             return
@@ -461,6 +620,12 @@ class StoreState(rx.State):
             self.admin_category = value
 
     @rx.event
+    def jump_low_stock(self):
+        self.tab = "inventory"
+        self.stock_filter = "Low stock"
+        self.admin_category = "All categories"
+
+    @rx.event
     def filter_category(self, value: str):
         if value == "all":
             self.shop_category = ""
@@ -475,13 +640,26 @@ class StoreState(rx.State):
             self.shop_sort = value
 
     @rx.event
+    def toggle_in_stock_only(self):
+        self.in_stock_only = not self.in_stock_only
+
+    @rx.event
+    def open_quick_view(self, product_id: int):
+        self.quick_view_id = product_id
+
+    @rx.event
+    def toggle_quick_view(self, is_open: bool):
+        if not is_open:
+            self.quick_view_id = 0
+
+    @rx.event
     def show_tab(self, value: str):
         if value in ("inventory", "orders"):
             self.tab = value
 
     @rx.event
     def show_shop_tab(self, value: str):
-        if value in ("catalog", "orders"):
+        if value in ("catalog", "saved", "orders"):
             self.shop_tab = value
 
     @rx.event
@@ -501,9 +679,26 @@ class StoreState(rx.State):
             db.update_order_status(self.session_token, order_id, status)
         except db.StoreError as error:
             self._refresh()
-            return rx.toast.error(str(error))
+            return rx.toast.error(str(error), position="bottom-left")
         self._refresh()
-        return rx.toast.success(f"Order #{order_id:04d} marked {status}.")
+        return rx.toast.success(f"Order #{order_id:04d} marked {status}.", position="bottom-left")
+
+    @rx.event
+    def quick_restock(self, product_id: int, delta: int):
+        if not self._allowed("admin"):
+            return self._deny()
+        try:
+            new_stock = db.quick_adjust_stock(self.session_token, product_id, delta)
+        except db.StoreError as error:
+            self._refresh()
+            return rx.toast.error(str(error), position="bottom-left")
+        self._refresh()
+        return rx.toast.success(
+            f"Stock updated to {new_stock}.",
+            id="restock-toast",
+            position="bottom-left",
+            duration=1800,
+        )
 
     @rx.event
     def set_editor_image_url(self, value: str):
@@ -516,7 +711,7 @@ class StoreState(rx.State):
         self._refresh()
         self.editor = next((item for item in self.products if item["id"] == product_id), EMPTY_PRODUCT)
         if product_id and not self.editor["id"]:
-            return rx.toast.error("This product is no longer available.")
+            return rx.toast.error("This product is no longer available.", position="bottom-left")
         self.editor_image_url = self.editor["image_url"]
         self.editor_error = ""
         self.editor_open = True
@@ -564,7 +759,7 @@ class StoreState(rx.State):
         added = not self.editor["id"]
         self.editor_open = False
         self._refresh()
-        return rx.toast.success("Product added." if added else "Product updated.")
+        return rx.toast.success("Product added." if added else "Product updated.", position="bottom-left")
 
     @rx.event
     def ask_archive(self, product_id: int):
@@ -594,9 +789,9 @@ class StoreState(rx.State):
             db.set_archived(self.session_token, target["id"], target["version"], archive)
         except db.StoreError as error:
             self._refresh()
-            return rx.toast.error(str(error))
+            return rx.toast.error(str(error), position="bottom-left")
         self._refresh()
-        return rx.toast.success("Product archived." if archive else "Product restored.")
+        return rx.toast.success("Product archived." if archive else "Product restored.", position="bottom-left")
 
     @rx.event
     def ask_delete(self, product_id: int):
@@ -607,7 +802,7 @@ class StoreState(rx.State):
         if product is None:
             return
         if product["has_orders"]:
-            return rx.toast.error("Items with order history can't be deleted. Archive it instead.")
+            return rx.toast.error("Items with order history can't be deleted. Archive it instead.", position="bottom-left")
         self.delete_target = product
         self.delete_open = True
 
@@ -628,9 +823,68 @@ class StoreState(rx.State):
             db.delete_product(self.session_token, target["id"], target["version"])
         except db.StoreError as error:
             self._refresh()
-            return rx.toast.error(str(error))
+            return rx.toast.error(str(error), position="bottom-left")
         self._refresh()
-        return rx.toast.success("Product deleted.")
+        return rx.toast.success("Product deleted.", position="bottom-left")
+
+    @rx.event
+    def toggle_wishlist(self, product_id: int):
+        if not self._allowed("user"):
+            return self._deny()
+        try:
+            saved = db.toggle_wishlist(self.session_token, product_id)
+        except db.StoreError as error:
+            self._refresh()
+            return rx.toast.error(str(error), position="bottom-left")
+        self._refresh()
+        return rx.toast.success(
+            "Saved to wishlist." if saved else "Removed from saved.",
+            id="wishlist-toast",
+            position="bottom-left",
+            duration=1800,
+        )
+
+    @rx.event
+    def move_saved_to_cart(self):
+        if not self._allowed("user"):
+            return self._deny()
+        self.confirmation = ""
+        try:
+            added = db.move_wishlist_to_cart(self.session_token)
+        except db.StoreError as error:
+            self._refresh()
+            return rx.toast.error(str(error), position="bottom-left")
+        self._refresh()
+        if not added:
+            return rx.toast.info("No additional saved items could be added right now.", position="bottom-left")
+        self.shop_tab = "catalog"
+        return rx.toast.success(
+            f"Added {added} saved item{'s' if added != 1 else ''} to cart.",
+            id="cart-toast",
+            position="bottom-left",
+            duration=2200,
+        )
+
+    @rx.event
+    def reorder_order(self, order_id: int):
+        if not self._allowed("user"):
+            return self._deny()
+        self.confirmation = ""
+        try:
+            added = db.reorder(self.session_token, order_id)
+        except db.StoreError as error:
+            self._refresh()
+            return rx.toast.error(str(error), position="bottom-left")
+        self._refresh()
+        if not added:
+            return rx.toast.info("Those items are currently out of stock or maxed in your cart.", position="bottom-left")
+        self.shop_tab = "catalog"
+        return rx.toast.success(
+            f"Added items from order #{order_id:04d} to your cart.",
+            id="cart-toast",
+            position="bottom-left",
+            duration=2400,
+        )
 
     @rx.event
     def change_cart(self, product_id: int, change: int):
@@ -643,7 +897,7 @@ class StoreState(rx.State):
             db.adjust_cart(self.session_token, product_id, change)
         except db.StoreError as error:
             self._refresh()
-            return rx.toast.error(str(error))
+            return rx.toast.error(str(error), position="bottom-left")
         self._refresh()
         if change == 1:
             return rx.toast.success("Added to cart.", id="cart-toast", position="bottom-left", duration=1800)
@@ -656,19 +910,20 @@ class StoreState(rx.State):
             db.clear_cart(self.session_token)
         except db.StoreError as error:
             self._refresh()
-            return rx.toast.error(str(error))
+            return rx.toast.error(str(error), position="bottom-left")
         self._refresh()
-        return rx.toast.success("Cart cleared.")
+        return rx.toast.success("Cart cleared.", id="cart-toast", position="bottom-left", duration=1800)
 
     @rx.event
     def place_order(self, displayed_total: int):
         if not self._allowed("user"):
             return self._deny()
         try:
-            number, total = db.checkout(self.session_token, displayed_total)
+            number, total = db.checkout(self.session_token, displayed_total, self.order_note)
         except db.StoreError as error:
             self._refresh()
-            return rx.toast.error(str(error))
+            return rx.toast.error(str(error), position="bottom-left")
+        self.order_note = ""
         self._refresh()
         self.confirmation = f"Order #{number:04d} placed for {money(total)}."
-        return rx.toast.success(f"Order #{number:04d} placed.")
+        return rx.toast.success(f"Order #{number:04d} placed.", position="bottom-left")
